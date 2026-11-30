@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>お祭り 順番待ち・呼び出しシステム</title>
+  <style>
+    :root { --bg: #f4f6f9; --card: #ffffff; --primary: #1a73e8; --call: #e65100; --ok: #2e7d32; --text: #202124; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Hiragino Sans", "Meiryo", sans-serif; background: var(--bg); color: var(--text); }
+    header { background: #fff; padding: 10px 16px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ddd; flex-wrap: wrap; }
+    header button { padding: 8px 14px; border: 1px solid #ccc; background: #fff; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    header button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .badge { margin-left: auto; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #e8f0fe; color: #1967d2; }
+    main { max-width: 960px; margin: 20px auto; padding: 0 16px; }
+    .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px; }
+    .count-box { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+    .count-box button { width: 44px; height: 44px; font-size: 22px; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+    .count-num { font-size: 24px; font-weight: bold; min-width: 60px; text-align: center; }
+    .member-inputs { display: grid; gap: 10px; margin: 12px 0 20px; }
+    .member-inputs input { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
+    .btn-submit { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; background: var(--primary); color: #fff; border: none; border-radius: 10px; cursor: pointer; }
+    .summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; }
+    .summary .card { text-align: center; margin: 0; }
+    .summary .big { font-size: 36px; font-weight: bold; color: var(--primary); }
+    .group-list { display: grid; gap: 12px; }
+    .group-item { background: #fff; border-radius: 12px; padding: 16px; border-left: 6px solid var(--primary); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; box-shadow: 0 2px 6px rgba(0,0,0,0.05); }
+    .group-item.calling { border-left-color: var(--call); background: #fff8f0; }
+    .ticket { font-size: 24px; font-weight: bold; margin-right: 10px; }
+    .names { font-size: 18px; font-weight: bold; }
+    .meta { font-size: 14px; color: #5f6368; margin-top: 4px; }
+    .actions { display: flex; gap: 8px; }
+    .actions button { padding: 10px 14px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; color: #fff; }
+    .btn-call { background: var(--call); }
+    .btn-done { background: var(--ok); }
+    .btn-del { background: #757575; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <button data-mode="reception" class="active">受付（タブレット）</button>
+    <button data-mode="monitor">モニター表示</button>
+    <button data-mode="staff">スタッフ管理</button>
+    <span id="sync-badge" class="badge">接続中...</span>
+  </header>
+
+  <main>
+    <!-- 受付画面 -->
+    <section id="view-reception" class="card">
+      <h2>順番待ち 受付</h2>
+      <div>人数を選択してください：</div>
+      <div class="count-box">
+        <button type="button" id="btn-minus">－</button>
+        <div class="count-num"><span id="count-display">2</span> 人</div>
+        <button type="button" id="btn-plus">＋</button>
+      </div>
+      <div class="member-inputs" id="member-inputs"></div>
+      <button type="button" class="btn-submit" id="btn-register">この内容で受付する</button>
+      <p id="reception-msg" style="color: #2e7d32; font-weight: bold;"></p>
+    </section>
+
+    <!-- モニター画面 -->
+    <section id="view-monitor" class="hidden">
+      <div class="summary">
+        <div class="card"><div>現在の待ち組数</div><div class="big"><span id="mon-groups">0</span> 組</div></div>
+        <div class="card"><div>合計待ち人数</div><div class="big"><span id="mon-people">0</span> 人</div></div>
+      </div>
+      <div class="card">
+        <h2 style="color: var(--call); margin-top: 0;">お呼び出し中</h2>
+        <div id="mon-calling" class="group-list"></div>
+      </div>
+      <div class="card">
+        <h2 style="margin-top: 0;">お待ちの方</h2>
+        <div id="mon-waiting" class="group-list"></div>
+      </div>
+    </section>
+
+    <!-- スタッフ管理画面 -->
+    <section id="view-staff" class="hidden">
+      <div class="card">
+        <h2 style="margin-top: 0;">受付一覧（スタッフ用）</h2>
+        <div id="staff-list" class="group-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    const firebaseConfig = {
+      apiKey: "AIzaSyDiibgmSAZRdsmWR_xblL5XC_FfQrX-QIU",
+      authDomain: "maturi-app.firebaseapp.com",
+      projectId: "maturi-app",
+      storageBucket: "maturi-app.firebasestorage.app",
+      messagingSenderId: "1074177043982",
+      appId: "1:1074177043982:web:b110010cd9a0611edf965f",
+      measurementId: "G-FLSQ6SR3WV"
+    };
+
+    const badge = document.getElementById("sync-badge");
+    let groups = [];
+
+    try {
+      const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js");
+      const { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy } =
+        await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
+
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app);
+      const colRef = collection(db, "waiting_groups");
+
+      onSnapshot(
+        query(colRef, orderBy("createdAt", "asc")),
+        (snap) => {
+          badge.textContent = "Google Cloud (Firebase) 同期中";
+          groups = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderAll();
+        },
+        (err) => {
+          badge.textContent = "接続エラー: " + err.code;
+          badge.style.background = "#fce8e6";
+          badge.style.color = "#c5221f";
+          console.error(err);
+        }
+      );
+
+      window._store = {
+        async add(members) {
+          const nextNum = groups.length ? Math.max(...groups.map(g => g.ticketNumber || 0)) + 1 : 1;
+          await addDoc(colRef, {
+            ticketNumber: nextNum,
+            members,
+            count: members.length,
+            status: "waiting",
+            createdAt: Date.now()
+          });
+          return nextNum;
+        },
+        async setStatus(id, status) {
+          await updateDoc(doc(db, "waiting_groups", id), { status });
+        },
+        async remove(id) {
+          await deleteDoc(doc(db, "waiting_groups", id));
+        }
+      };
+    } catch (e) {
+      badge.textContent = "読み込みエラー";
+      console.error(e);
+    }
+
+    // --- 画面切り替え（?mode=monitor などのURL指定にも対応） ---
+    const views = {
+      reception: document.getElementById("view-reception"),
+      monitor: document.getElementById("view-monitor"),
+      staff: document.getElementById("view-staff"),
+    };
+    function switchMode(mode) {
+      Object.entries(views).forEach(([k, el]) => el.classList.toggle("hidden", k !== mode));
+      document.querySelectorAll("header button[data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+    }
+    document.querySelectorAll("header button[data-mode]").forEach(btn => {
+      btn.addEventListener("click", () => switchMode(btn.dataset.mode));
+    });
+    const urlMode = new URLSearchParams(location.search).get("mode");
+    if (views[urlMode]) switchMode(urlMode);
+
+    // --- 受付入力（人数に応じた名前欄生成） ---
+    let memberCount = 2;
+    const countDisplay = document.getElementById("count-display");
+    const inputsContainer = document.getElementById("member-inputs");
+
+    function renderInputs() {
+      const currentValues = [...inputsContainer.querySelectorAll("input")].map(i => i.value);
+      countDisplay.textContent = memberCount;
+      inputsContainer.innerHTML = "";
+      for (let i = 0; i < memberCount; i++) {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.placeholder = `${i + 1}人目のお名前`;
+        input.value = currentValues[i] || "";
+        inputsContainer.appendChild(input);
+      }
+    }
+    document.getElementById("btn-minus").onclick = () => { if (memberCount > 1) { memberCount--; renderInputs(); } };
+    document.getElementById("btn-plus").onclick = () => { if (memberCount < 15) { memberCount++; renderInputs(); } };
+    renderInputs();
+
+    document.getElementById("btn-register").onclick = async () => {
+      const names = [...inputsContainer.querySelectorAll("input")].map(i => i.value.trim()).filter(Boolean);
+      if (names.length < memberCount) {
+        alert("全員分のお名前を入力してください。");
+        return;
+      }
+      const num = await window._store.add(names);
+      inputsContainer.querySelectorAll("input").forEach(i => i.value = "");
+      document.getElementById("reception-msg").textContent = `受付番号【${num}番】（${names.length}名）を登録しました！`;
+    };
+
+    // --- 表示描画 ---
+    function createGroupCard(g, withActions) {
+      const div = document.createElement("div");
+      div.className = `group-item ${g.status === "calling" ? "calling" : ""}`;
+
+      const info = document.createElement("div");
+      const top = document.createElement("div");
+      const ticket = document.createElement("span");
+      ticket.className = "ticket";
+      ticket.textContent = `${g.ticketNumber}番`;
+      const names = document.createElement("span");
+      names.className = "names";
+      names.textContent = (g.members || []).join("・");
+      top.append(ticket, names);
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = `${g.count}名`;
+      info.append(top, meta);
+      div.appendChild(info);
+
+      if (withActions) {
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        if (g.status === "waiting") {
+          const bCall = document.createElement("button");
+          bCall.className = "btn-call";
+          bCall.textContent = "呼び出し";
+          bCall.onclick = () => window._store.setStatus(g.id, "calling");
+          actions.appendChild(bCall);
+        }
+        const bDone = document.createElement("button");
+        bDone.className = "btn-done";
+        bDone.textContent = "案内完了";
+        bDone.onclick = () => window._store.setStatus(g.id, "done");
+
+        const bDel = document.createElement("button");
+        bDel.className = "btn-del";
+        bDel.textContent = "削除";
+        bDel.onclick = () => window._store.remove(g.id);
+
+        actions.append(bDone, bDel);
+        div.appendChild(actions);
+      }
+      return div;
+    }
+
+    function renderAll() {
+      const active = groups.filter(g => g.status !== "done");
+      const waiting = active.filter(g => g.status === "waiting");
+      const calling = active.filter(g => g.status === "calling");
+
+      document.getElementById("mon-groups").textContent = waiting.length;
+      document.getElementById("mon-people").textContent = waiting.reduce((sum, g) => sum + (g.count || 0), 0);
+
+      const monCall = document.getElementById("mon-calling");
+      const monWait = document.getElementById("mon-waiting");
+      const staffList = document.getElementById("staff-list");
+
+      monCall.innerHTML = "";
+      monWait.innerHTML = "";
+      staffList.innerHTML = "";
+
+      calling.forEach(g => monCall.appendChild(createGroupCard(g, false)));
+      waiting.forEach(g => monWait.appendChild(createGroupCard(g, false)));
+      active.forEach(g => staffList.appendChild(createGroupCard(g, true)));
+    }
+  </script>
+</body>
+</html>
