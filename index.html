@@ -101,17 +101,26 @@
 
     try {
       const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js");
-      const { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy } =
+      const { initializeFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy } =
         await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
 
       const app = initializeApp(firebaseConfig);
-      const db = getFirestore(app);
+      const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
       const colRef = collection(db, "waiting_groups");
 
       onSnapshot(
         query(colRef, orderBy("createdAt", "asc")),
+        { includeMetadataChanges: true },
         (snap) => {
-          badge.textContent = "Google Cloud (Firebase) 同期中";
+          if (snap.metadata.fromCache) {
+            badge.textContent = "サーバー接続確認中...";
+            badge.style.background = "#fef7e0";
+            badge.style.color = "#b06000";
+          } else {
+            badge.textContent = "Google Cloud (Firebase) 同期中";
+            badge.style.background = "#e8f0fe";
+            badge.style.color = "#1967d2";
+          }
           groups = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           renderAll();
         },
@@ -184,15 +193,35 @@
     document.getElementById("btn-plus").onclick = () => { if (memberCount < 15) { memberCount++; renderInputs(); } };
     renderInputs();
 
-    document.getElementById("btn-register").onclick = async () => {
+    const btnRegister = document.getElementById("btn-register");
+    const msgEl = document.getElementById("reception-msg");
+    btnRegister.onclick = async () => {
       const names = [...inputsContainer.querySelectorAll("input")].map(i => i.value.trim()).filter(Boolean);
       if (names.length < memberCount) {
         alert("全員分のお名前を入力してください。");
         return;
       }
-      const num = await window._store.add(names);
-      inputsContainer.querySelectorAll("input").forEach(i => i.value = "");
-      document.getElementById("reception-msg").textContent = `受付番号【${num}番】（${names.length}名）を登録しました！`;
+      if (!window._store) {
+        msgEl.style.color = "#c5221f";
+        msgEl.textContent = "エラー: Firebase に接続できていません。";
+        return;
+      }
+      btnRegister.disabled = true;
+      btnRegister.textContent = "登録中...";
+      msgEl.textContent = "";
+      try {
+        const num = await window._store.add(names);
+        inputsContainer.querySelectorAll("input").forEach(i => i.value = "");
+        msgEl.style.color = "#2e7d32";
+        msgEl.textContent = `受付番号【${num}番】（${names.length}名）を登録しました！`;
+      } catch (err) {
+        msgEl.style.color = "#c5221f";
+        msgEl.textContent = `登録エラー: ${err.code || err.message}`;
+        console.error(err);
+      } finally {
+        btnRegister.disabled = false;
+        btnRegister.textContent = "この内容で受付する";
+      }
     };
 
     // --- 表示描画 ---
