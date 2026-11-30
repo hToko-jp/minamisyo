@@ -79,7 +79,10 @@
     <!-- スタッフ管理画面 -->
     <section id="view-staff" class="hidden">
       <div class="card">
-        <h2 style="margin-top: 0;">受付一覧（スタッフ用）</h2>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+          <h2 style="margin: 0;">受付一覧（スタッフ用）</h2>
+          <button type="button" id="btn-reset-all" style="padding: 8px 14px; border: none; border-radius: 8px; background: #c5221f; color: #fff; font-weight: bold; cursor: pointer;">全データリセット（1番に戻す）</button>
+        </div>
         <div id="staff-list" class="group-list"></div>
       </div>
     </section>
@@ -149,6 +152,9 @@
         },
         async remove(id) {
           await deleteDoc(doc(db, "waiting_groups", id));
+        },
+        async clearAll() {
+          await Promise.all(groups.map(g => deleteDoc(doc(db, "waiting_groups", g.id))));
         }
       };
     } catch (e) {
@@ -270,6 +276,12 @@
       }
       return div;
     }
+
+    document.getElementById("btn-reset-all").onclick = async () => {
+      if (!window._store) return;
+      if (!confirm("案内済みを含めて全データを削除し、次の受付番号を【1番】に戻しますか？")) return;
+      await window._store.clearAll();
+    };
 
     function renderAll() {
       const active = groups.filter(g => g.status !== "done");
