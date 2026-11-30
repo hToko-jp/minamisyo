@@ -35,6 +35,15 @@
     .btn-done { background: var(--ok); }
     .btn-del { background: #757575; }
     .hidden { display: none; }
+    #print-area { display: none; padding: 20px; }
+    #print-area table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+    #print-area th, #print-area td { border: 1px solid #333; padding: 8px 10px; text-align: left; }
+    #print-area th { background: #f0f0f0; }
+    @media print {
+      body { background: #fff; }
+      header, main { display: none !important; }
+      #print-area { display: block !important; }
+    }
   </style>
 </head>
 <body>
@@ -81,12 +90,17 @@
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
           <h2 style="margin: 0;">受付一覧（スタッフ用）</h2>
-          <button type="button" id="btn-reset-all" style="padding: 8px 14px; border: none; border-radius: 8px; background: #c5221f; color: #fff; font-weight: bold; cursor: pointer;">全データリセット（1番に戻す）</button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-export-csv" style="padding: 8px 14px; border: none; border-radius: 8px; background: #2e7d32; color: #fff; font-weight: bold; cursor: pointer;">スプレッドシート(CSV)</button>
+            <button type="button" id="btn-export-pdf" style="padding: 8px 14px; border: none; border-radius: 8px; background: #1a73e8; color: #fff; font-weight: bold; cursor: pointer;">PDF書き出し</button>
+            <button type="button" id="btn-reset-all" style="padding: 8px 14px; border: none; border-radius: 8px; background: #c5221f; color: #fff; font-weight: bold; cursor: pointer;">全データリセット（1番に戻す）</button>
+          </div>
         </div>
         <div id="staff-list" class="group-list"></div>
       </div>
     </section>
   </main>
+  <section id="print-area"></section>
 
   <script type="module">
     const firebaseConfig = {
@@ -276,6 +290,79 @@
       }
       return div;
     }
+
+    document.getElementById("btn-export-csv").onclick = () => {
+      if (!groups.length) {
+        alert("書き出すデータがありません。");
+        return;
+      }
+      const statusLabel = { waiting: "待機中", calling: "呼び出し中", done: "案内完了" };
+      const escapeCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = ["受付番号", "状態", "人数", "お名前（全員）", "登録日時"].map(escapeCsv).join(",");
+      const rows = groups.map(g => [
+        `${g.ticketNumber ?? ""}番`,
+        statusLabel[g.status] || g.status || "",
+        g.count ?? 0,
+        (g.members || []).join("・"),
+        g.createdAt ? new Date(g.createdAt).toLocaleString("ja-JP") : ""
+      ].map(escapeCsv).join(","));
+
+      const csv = "\uFEFF" + [header, ...rows].join("\r\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `waiting_list_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    document.getElementById("btn-export-pdf").onclick = () => {
+      if (!groups.length) {
+        alert("書き出すデータがありません。");
+        return;
+      }
+      const statusLabel = { waiting: "待機中", calling: "呼び出し中", done: "案内完了" };
+      const printArea = document.getElementById("print-area");
+      printArea.innerHTML = "";
+
+      const title = document.createElement("h2");
+      title.textContent = "お祭り 受付リスト";
+      const info = document.createElement("p");
+      const totalPeople = groups.reduce((sum, g) => sum + (g.count || 0), 0);
+      info.textContent = `出力日時：${new Date().toLocaleString("ja-JP")} ／ 合計：${groups.length}組（${totalPeople}名）`;
+
+      const table = document.createElement("table");
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      ["受付番号", "状態", "人数", "お名前（全員）", "登録日時"].forEach(text => {
+        const th = document.createElement("th");
+        th.textContent = text;
+        headRow.appendChild(th);
+      });
+      thead.appendChild(headRow);
+
+      const tbody = document.createElement("tbody");
+      groups.forEach(g => {
+        const tr = document.createElement("tr");
+        [
+          `${g.ticketNumber ?? ""}番`,
+          statusLabel[g.status] || g.status || "",
+          `${g.count ?? 0}名`,
+          (g.members || []).join("・"),
+          g.createdAt ? new Date(g.createdAt).toLocaleString("ja-JP") : ""
+        ].forEach(val => {
+          const td = document.createElement("td");
+          td.textContent = val;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+
+      table.append(thead, tbody);
+      printArea.append(title, info, table);
+      window.print();
+    };
 
     document.getElementById("btn-reset-all").onclick = async () => {
       if (!window._store) return;
